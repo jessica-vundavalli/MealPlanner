@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Meal Planner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to main content</a>
+
+  <div class="app">
+    <!-- ===== HEADER ===== -->
+    <header class="top">
+      <div class="brand-block">
+        <h1 class="brand"><span class="brand-dot" aria-hidden="true"></span>Meal Planner</h1>
+        <p class="sub" id="week-label">This week</p>
+      </div>
+
+      <!-- level chip: shows your level and progress to the next one -->
+      <button class="level-chip" id="level-chip" data-go="progress" aria-label="See your progress">
+        <span class="level-badge" id="level-num">1</span>
+        <span class="level-text">
+          <span class="level-name" id="level-name">Sprout</span>
+          <span class="level-bar"><span class="level-fill" id="level-fill"></span></span>
+          <span class="level-pts" id="level-pts">0 pts</span>
+        </span>
+      </button>
+
+      <nav class="tabs" aria-label="Sections">
+        <button class="tab active" data-tab="week">Week</button>
+        <button class="tab" data-tab="meals">Meals</button>
+        <button class="tab" data-tab="progress">Progress</button>
+        <button class="tab" data-tab="activity">Activity</button>
+      </nav>
+
+      <div class="top-actions">
+        <button class="icon-btn" id="settings-btn" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.4-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" transform="translate(-1 0)"/></svg>
+        </button>
+        <button class="btn btn-primary" id="add-btn">+ Add meal</button>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- ===== SUMMARY TILES (always visible) ===== -->
+      <section class="tiles" id="tiles" aria-label="This week's numbers">
+        <div class="tile"><span class="tile-label">Meals this week</span><span class="tile-value" id="t-meals">0</span><span class="tile-note" id="t-meals-note">&nbsp;</span></div>
+        <div class="tile"><span class="tile-label">Avg calories / day</span><span class="tile-value" id="t-cal">–</span><span class="tile-note" id="t-cal-note">&nbsp;</span></div>
+        <div class="tile"><span class="tile-label">Avg protein / day</span><span class="tile-value" id="t-pro">–</span><span class="tile-note" id="t-pro-note">&nbsp;</span></div>
+        <div class="tile"><span class="tile-label">Avg carbs / day</span><span class="tile-value" id="t-carb">–</span><span class="tile-note" id="t-carb-note">&nbsp;</span></div>
+        <div class="tile"><span class="tile-label">Avg fat / day</span><span class="tile-value" id="t-fat">–</span><span class="tile-note" id="t-fat-note">&nbsp;</span></div>
+      </section>
+
+      <!-- week switcher, shared by Week and Meals tabs -->
+      <div class="week-nav" id="week-nav">
+        <button class="icon-btn" id="prev-week" aria-label="Previous week">‹</button>
+        <h2 id="week-title">This week</h2>
+        <button class="icon-btn" id="next-week" aria-label="Next week">›</button>
+        <button class="btn btn-ghost btn-sm hidden" id="today-btn">Back to this week</button>
+      </div>
+
+      <!-- ===== TAB: WEEK ===== -->
+      <section class="panel active" id="panel-week" aria-label="Weekly calendar">
+        <div class="week" id="week-grid"></div>
+        <div class="legend" aria-hidden="true">
+          <span><i class="sw t-breakfast"></i>Breakfast</span>
+          <span><i class="sw t-lunch"></i>Lunch</span>
+          <span><i class="sw t-dinner"></i>Dinner</span>
+          <span><i class="sw t-snack"></i>Snack</span>
+        </div>
+      </section>
+
+      <!-- ===== TAB: MEALS ===== -->
+      <section class="panel" id="panel-meals" aria-label="Meals list">
+        <div class="filters">
+          <label>Day
+            <select id="filter-day"><option value="all">Whole week</option></select>
+          </label>
+          <label>Type
+            <select id="filter-type">
+              <option value="all">All types</option>
+              <option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Snack</option>
+            </select>
+          </label>
+          <label class="grow">Search
+            <input type="search" id="filter-text" placeholder="Name, ingredient or note">
+          </label>
+        </div>
+        <div class="cards" id="meal-cards"></div>
+      </section>
+
+      <!-- ===== TAB: PROGRESS ===== -->
+      <section class="panel" id="panel-progress" aria-label="Points, levels and rewards">
+        <div class="progress-top">
+          <div class="card level-card">
+            <div class="big-level" id="p-level-num">1</div>
+            <div class="level-info">
+              <div class="muted small">Level</div>
+              <div class="h3" id="p-level-name">Sprout</div>
+              <div class="level-bar big"><span class="level-fill" id="p-level-fill"></span></div>
+              <div class="muted small" id="p-level-next">50 pts to next level</div>
+            </div>
+          </div>
+          <div class="card stat"><div class="muted small">Total points</div><div class="h2" id="p-points">0</div></div>
+          <div class="card stat"><div class="muted small">Logging streak</div><div class="h2" id="p-streak">0 days</div><div class="muted small" id="p-best">Best: 0</div></div>
+        </div>
+
+        <div class="card">
+          <h3>How to earn points</h3>
+          <ul class="rules">
+            <li><b>+10</b> for each meal slot you fill (one breakfast, lunch, dinner and snack per day)</li>
+            <li><b>+5</b> more when that meal has calories, protein, carbs and fat filled in</li>
+            <li><b>+15</b> for a full day: breakfast, lunch and dinner all planned</li>
+            <li><b>+10</b> for every day you open the planner and log something, so showing up daily pays off</li>
+          </ul>
+          <p class="muted small">Adding a second lunch on the same day doesn't earn extra points, and deleting a meal takes its points back. That keeps the score honest.</p>
+        </div>
+
+        <h3 class="section-title">Themes <span class="muted small">unlock new looks as you level up</span></h3>
+        <div class="theme-grid" id="theme-grid"></div>
+
+        <h3 class="section-title">Badges</h3>
+        <div class="badge-grid" id="badge-grid"></div>
+      </section>
+
+      <!-- ===== TAB: ACTIVITY ===== -->
+      <section class="panel" id="panel-activity" aria-label="Activity log">
+        <div class="card">
+          <div class="row-between">
+            <h3>Recent activity</h3>
+            <button class="btn btn-ghost btn-sm" id="clear-log-btn">Clear log</button>
+          </div>
+          <ol class="log" id="log-list"></ol>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">Meal Planner · your data stays in this browser</footer>
+  </div>
+
+  <!-- ===== ADD / EDIT MEAL DIALOG ===== -->
+  <dialog id="meal-dialog" aria-labelledby="meal-dialog-title">
+    <form id="meal-form" method="dialog" novalidate>
+      <div class="dialog-head">
+        <h2 id="meal-dialog-title">Add a meal</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+      </div>
+
+      <div class="form-grid">
+        <label class="full">Meal name *
+          <input type="text" id="f-name" placeholder="e.g. Chicken rice bowl" autocomplete="off" required>
+        </label>
+        <label>Date *
+          <input type="date" id="f-date" required>
+        </label>
+        <fieldset class="type-pick">
+          <legend>Meal type *</legend>
+          <label><input type="radio" name="f-type" value="Breakfast"><span class="t-breakfast">Breakfast</span></label>
+          <label><input type="radio" name="f-type" value="Lunch"><span class="t-lunch">Lunch</span></label>
+          <label><input type="radio" name="f-type" value="Dinner"><span class="t-dinner">Dinner</span></label>
+          <label><input type="radio" name="f-type" value="Snack"><span class="t-snack">Snack</span></label>
+        </fieldset>
+        <label class="full">Ingredients
+          <input type="text" id="f-ingredients" placeholder="e.g. chicken, rice, broccoli">
+        </label>
+        <div class="full macro-row">
+          <label>Calories<input type="number" id="f-calories" min="0" inputmode="numeric" placeholder="–"></label>
+          <label>Protein (g)<input type="number" id="f-protein" min="0" inputmode="numeric" placeholder="–"></label>
+          <label>Carbs (g)<input type="number" id="f-carbs" min="0" inputmode="numeric" placeholder="–"></label>
+          <label>Fat (g)<input type="number" id="f-fat" min="0" inputmode="numeric" placeholder="–"></label>
+        </div>
+        <p class="full hint">Fill in all four numbers for +5 bonus points. Leave any you don't know blank.</p>
+        <label class="full">Notes
+          <input type="text" id="f-notes" placeholder="e.g. from Sunday meal prep">
+        </label>
+      </div>
+
+      <p id="form-error" class="form-error" role="alert"></p>
+
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-danger-ghost hidden" id="delete-in-dialog">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="save-btn">Save meal</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===== SETTINGS DIALOG ===== -->
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-head">
+      <h2 id="settings-title">Settings</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+    </div>
+
+    <h3 class="section-title">Accessibility <span class="muted small">always free</span></h3>
+    <div class="settings-list">
+      <label class="switch-row">
+        <span><b>Dark mode</b><span class="muted small">Easier on the eyes at night</span></span>
+        <input type="checkbox" id="s-dark" class="switch">
+      </label>
+      <label class="switch-row">
+        <span><b>Larger text</b><span class="muted small">Makes everything about 15% bigger</span></span>
+        <input type="checkbox" id="s-large" class="switch">
+      </label>
+      <label class="switch-row">
+        <span><b>High contrast</b><span class="muted small">Stronger borders and darker text</span></span>
+        <input type="checkbox" id="s-contrast" class="switch">
+      </label>
+      <label class="switch-row">
+        <span><b>Reduce motion</b><span class="muted small">Turns off confetti and animations</span></span>
+        <input type="checkbox" id="s-motion" class="switch">
+      </label>
+    </div>
+
+    <h3 class="section-title">Your data</h3>
+    <div class="settings-actions">
+      <button class="btn btn-ghost" id="export-btn">Download backup</button>
+      <label class="btn btn-ghost file-btn">Restore backup<input type="file" id="import-file" accept="application/json"></label>
+      <button class="btn btn-danger-ghost" id="clear-all-btn">Delete all meals</button>
+    </div>
+    <p class="muted small">Your meals are saved only in this browser. Download a backup now and then so you don't lose them.</p>
+  </dialog>
+
+  <!-- ===== "ARE YOU SURE?" DIALOG ===== -->
+  <dialog id="confirm-dialog" class="confirm" aria-labelledby="confirm-text">
+    <p id="confirm-text"></p>
+    <div class="dialog-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" id="confirm-no">Cancel</button>
+      <button type="button" class="btn btn-danger" id="confirm-yes">Delete</button>
+    </div>
+  </dialog>
+
+  <!-- ===== TOASTS + CONFETTI ===== -->
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="confetti" id="confetti" aria-hidden="true"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
