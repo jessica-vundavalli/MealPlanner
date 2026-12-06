@@ -74,7 +74,8 @@ function defaultState() {
     log: [],              // activity log, newest first
     badges: [],           // badge ids you have earned (they stay earned)
     maxLevel: 1,          // highest level reached (unlocks stay unlocked)
-    settings: { theme: "fresh", dark: false, large: false, contrast: false, motion: false }
+    myFoods: [],          // foods you added yourself or picked from the online search
+    settings: { theme: "fresh", dark: false, large: false, contrast: false, motion: false, apiKey: "" }
   };
 }
 
@@ -84,6 +85,7 @@ function loadState() {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
       state = Object.assign(state, JSON.parse(saved));
+      state.myFoods = state.myFoods || [];
       state.settings = Object.assign(defaultState().settings, state.settings);
     } else {
       state.meals = migrateOldMeals();
@@ -570,10 +572,17 @@ function openMealDialog(meal, date) {
   const thisWeek = weekDates(viewWeekStart);
   $("f-date").value = meal ? meal.date : (date || (thisWeek.includes(todayISO()) ? todayISO() : thisWeek[0]));
 
+  // ingredient rows (copied, so Cancel throws away changes)
+  currentItems = meal && meal.items ? meal.items.map(it => Object.assign({}, it)) : [];
+  oldIngredientsText = meal && !meal.items && meal.ingredients ? meal.ingredients : "";
+  $("ing-old").textContent = oldIngredientsText ? "Ingredients written before: " + oldIngredientsText : "";
+  $("ing-old").classList.toggle("hidden", !oldIngredientsText);
+  resetIngredientInput();
+  renderItems(false);
+
   if (meal) {
     $("f-name").value = meal.name;
     form.querySelector('input[name="f-type"][value="' + meal.type + '"]').checked = true;
-    $("f-ingredients").value = meal.ingredients || "";
     numberFields.forEach(f => $("f-" + f).value = meal[f] == null ? "" : meal[f]);
     $("f-notes").value = meal.notes || "";
   }
@@ -620,7 +629,8 @@ form.addEventListener("submit", function (e) {
   const before = computePoints(state);
   const data = {
     name: name, date: date, type: typeInput.value,
-    ingredients: $("f-ingredients").value.trim(),
+    ingredients: currentItems.length ? currentItems.map(it => it.name + " " + it.grams + " g").join(", ") : oldIngredientsText,
+    items: currentItems.length ? currentItems : undefined,
     calories: nums.calories, protein: nums.protein, carbs: nums.carbs, fat: nums.fat,
     notes: $("f-notes").value.trim()
   };
@@ -640,6 +650,278 @@ form.addEventListener("submit", function (e) {
   // jump to the week of the meal you just saved, so you can see it
   viewWeekStart = startOfWeek(fromISO(date));
   afterChange(message, before);
+});
+
+/* ----- Ingredient builder -----
+   You pick a food and a weight; we add up nutrition from
+   "per 100 g" numbers: amount = per100 * grams / 100.        */
+let currentItems = [];        // [{ name, grams, per: [cal, protein, carbs, fat], src }]
+let oldIngredientsText = "";  // free-text ingredients from meals saved before this feature
+let pickedFood = null;        // the food chosen in the search box, waiting for grams
+let suggestions = [];         // what the dropdown is showing right now
+let activeSuggestion = -1;
+
+const BUILT_IN = FOODS.map(f => ({ name: f[0], per: f.slice(1), src: "list" }));
+
+function allLocalFoods() {
+  return state.myFoods.concat(BUILT_IN);
+}
+
+// every word you type must appear in the name, e.g. "rice cook" finds "White rice, cooked"
+function searchLocal(text) {
+  const words = text.toLowerCase().split(/[\s,]+/).filter(Boolean);
+  if (!words.length) return [];
+  return allLocalFoods()
+    .filter(f => words.every(w => f.name.toLowerCase().includes(w)))
+    .sort((a, b) => a.name.length - b.name.length) // shorter = closer match, usually
+    .slice(0, 8);
+}
+
+function sourceLabel(src) {
+  return src === "mine" ? "my food" : src === "usda" ? "USDA" : "";
+}
+
+function itemNutrition(it) {
+  return it.per.map(v => v * it.grams / 100);
+}
+
+function renderItems(fillNumbers) {
+  $("ing-rows").innerHTML = currentItems.map(function (it, i) {
+    const cal = Math.round(itemNutrition(it)[0]);
+    return '<li class="ing-row">' +
+      '<span class="ing-name">' + escHtml(it.name) + (sourceLabel(it.src) ? '<span class="ing-src">' + sourceLabel(it.src) + "</span>" : "") + "</span>" +
+      '<input type="number" min="0" inputmode="decimal" value="' + it.grams + '" data-grams="' + i + '" aria-label="Grams of ' + escHtml(it.name) + '">' +
+      '<span class="ing-cal">' + cal + " cal</span>" +
+      '<button type="button" class="icon-btn" data-remove-item="' + i + '" aria-label="Remove ' + escHtml(it.name) + '">✕</button>' +
+      "</li>";
+  }).join("");
+
+  const hint = $("macro-hint");
+  if (currentItems.length === 0) {
+    hint.textContent = "Fill in all four numbers for +5 bonus points. Leave any you don't know blank.";
+    hint.classList.remove("calc");
+    return;
+  }
+  hint.textContent = "Worked out from your ingredients. You can still change the numbers.";
+  hint.classList.add("calc");
+  if (fillNumbers) {
+    const total = [0, 0, 0, 0];
+    currentItems.forEach(it => itemNutrition(it).forEach((v, k) => total[k] += v));
+    numberFields.forEach((f, k) => $("f-" + f).value = Math.round(total[k]));
+  }
+}
+
+function setIngMsg(text, isError) {
+  $("ing-msg").textContent = text || "";
+  $("ing-msg").classList.toggle("error", !!isError);
+}
+
+function resetIngredientInput() {
+  pickedFood = null;
+  $("ing-food").value = "";
+  $("ing-grams").value = "";
+  hideSuggestions();
+  setIngMsg("");
+  $("my-food").classList.add("hidden");
+}
+
+function showSuggestions(list, extraHtml) {
+  suggestions = list;
+  activeSuggestion = -1;
+  const box = $("ing-suggest");
+  let html = list.map(function (f, i) {
+    const p = f.per;
+    return '<li role="option" data-pick="' + i + '"><span>' + escHtml(f.name) +
+      (f.brand ? ' <small>' + escHtml(f.brand) + "</small>" : "") + "</span>" +
+      "<small>" + Math.round(p[0]) + " cal / 100 g</small></li>";
+  }).join("");
+  html += extraHtml || "";
+  box.innerHTML = html;
+  box.classList.toggle("hidden", !html);
+  $("ing-food").setAttribute("aria-expanded", String(!!html));
+}
+
+function hideSuggestions() {
+  $("ing-suggest").classList.add("hidden");
+  $("ing-food").setAttribute("aria-expanded", "false");
+}
+
+function localSuggestions() {
+  const text = $("ing-food").value.trim();
+  pickedFood = null;
+  if (!text) { hideSuggestions(); return; }
+  const shown = escHtml(text);
+  const actions =
+    '<li class="action" data-online="1">Search online for "' + shown + '"</li>' +
+    '<li class="action" data-myfood="1">Add "' + shown + '" as my own food</li>';
+  showSuggestions(searchLocal(text), actions);
+}
+
+function pickFood(f) {
+  pickedFood = f;
+  $("ing-food").value = f.name;
+  hideSuggestions();
+  setIngMsg("");
+  $("ing-grams").focus();
+}
+
+function addPickedItem() {
+  if (!pickedFood) {
+    const matches = searchLocal($("ing-food").value);
+    if (matches.length === 1) pickedFood = matches[0];
+  }
+  if (!pickedFood) { setIngMsg("Pick a food from the list first.", true); $("ing-food").focus(); return; }
+  const grams = Number($("ing-grams").value);
+  if (!(grams > 0)) { setIngMsg("Enter how many grams.", true); $("ing-grams").focus(); return; }
+  currentItems.push({ name: pickedFood.name, grams: Math.round(grams * 10) / 10, per: pickedFood.per, src: pickedFood.src });
+  resetIngredientInput();
+  renderItems(true);
+  $("ing-food").focus();
+}
+
+// Online search in the USDA FoodData Central database (free, run by the US government).
+function nutrientValue(food, ids) {
+  for (const id of ids) {
+    const n = (food.foodNutrients || []).find(x => x.nutrientId === id);
+    if (n && typeof n.value === "number") return n.value;
+  }
+  return 0;
+}
+
+function searchOnline() {
+  const text = $("ing-food").value.trim();
+  if (!text) return;
+  const key = (state.settings.apiKey || "").trim() || "DEMO_KEY";
+  showSuggestions([], '<li class="heading">Searching the USDA database…</li>');
+  const url = "https://api.nal.usda.gov/fdc/v1/foods/search?pageSize=15&api_key=" + encodeURIComponent(key) +
+    "&dataType=" + encodeURIComponent("Foundation,SR Legacy,Branded") + "&query=" + encodeURIComponent(text);
+
+  fetch(url)
+    .then(function (r) {
+      if (r.status === 429) throw new Error("limit");
+      if (r.status === 403) throw new Error("key");
+      if (!r.ok) throw new Error("http");
+      return r.json();
+    })
+    .then(function (data) {
+      const found = (data.foods || []).map(function (f) {
+        // values from the search are per 100 g. Calories: 1008, or 2047/2048 on some newer entries.
+        return {
+          name: titleCase(f.description || "Food"),
+          brand: f.brandName || f.brandOwner || "",
+          per: [nutrientValue(f, [1008, 2047, 2048]), nutrientValue(f, [1003]), nutrientValue(f, [1005]), nutrientValue(f, [1004])].map(v => Math.round(v * 10) / 10),
+          src: "usda"
+        };
+      }).filter(f => f.per[0] > 0 || f.per[1] > 0);
+      if (!found.length) {
+        showSuggestions([], '<li class="heading">Nothing found online</li><li class="action" data-myfood="1">Add "' + escHtml(text) + '" as my own food</li>');
+        return;
+      }
+      showSuggestions(found, "");
+      $("ing-suggest").insertAdjacentHTML("afterbegin", '<li class="heading">From the USDA database</li>');
+    })
+    .catch(function (err) {
+      hideSuggestions();
+      const msg = err.message === "limit" ? "The free online search limit is used up for now. Add a free API key in Settings, or try again in an hour."
+        : err.message === "key" ? "The USDA API key in Settings isn't working. Check it, or clear it to use the demo key."
+        : "Couldn't reach the online food database. Check your internet connection.";
+      setIngMsg(msg, true);
+    });
+}
+
+function titleCase(str) {
+  // USDA branded names are often ALL CAPS; make them easier to read
+  return str === str.toUpperCase() ? str.toLowerCase().replace(/(^|\s)\w/g, c => c.toUpperCase()) : str;
+}
+
+// remember a food picked online, so next time it shows up without searching
+function rememberFood(f) {
+  if (f.src !== "usda") return;
+  if (state.myFoods.some(m => m.name === f.name)) return;
+  state.myFoods.unshift({ name: f.name, per: f.per, src: "usda" });
+  state.myFoods = state.myFoods.slice(0, 300);
+  saveState();
+}
+
+function openMyFoodForm() {
+  hideSuggestions();
+  $("mf-name").value = $("ing-food").value.trim();
+  ["mf-cal", "mf-pro", "mf-carb", "mf-fat"].forEach(id => $(id).value = "");
+  $("my-food").classList.remove("hidden");
+  $("mf-cal").focus();
+}
+
+$("ing-food").addEventListener("input", localSuggestions);
+$("ing-food").addEventListener("focus", function () { if (this.value && !pickedFood) localSuggestions(); });
+$("ing-food").addEventListener("keydown", function (e) {
+  const items = [...$("ing-suggest").querySelectorAll("li:not(.heading)")];
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!items.length) return;
+    e.preventDefault();
+    activeSuggestion = (activeSuggestion + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items.forEach((li, i) => li.classList.toggle("active", i === activeSuggestion));
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    if (activeSuggestion >= 0 && items[activeSuggestion]) items[activeSuggestion].click();
+    else if (suggestions.length) pickFood(suggestions[0]);
+    else searchOnline();
+  } else if (e.key === "Escape" && !$("ing-suggest").classList.contains("hidden")) {
+    e.preventDefault();
+    e.stopPropagation();
+    hideSuggestions();
+  }
+});
+$("ing-grams").addEventListener("keydown", function (e) {
+  if (e.key === "Enter") { e.preventDefault(); addPickedItem(); }
+});
+$("ing-add-btn").addEventListener("click", addPickedItem);
+
+$("ing-suggest").addEventListener("mousedown", e => e.preventDefault()); // keep focus in the box
+$("ing-suggest").addEventListener("click", function (e) {
+  const li = e.target.closest("li");
+  if (!li) return;
+  if (li.dataset.pick !== undefined) {
+    const f = suggestions[Number(li.dataset.pick)];
+    rememberFood(f);
+    pickFood(f);
+  } else if (li.dataset.online) searchOnline();
+  else if (li.dataset.myfood) openMyFoodForm();
+});
+document.addEventListener("click", function (e) {
+  if (!e.target.closest(".ing-search")) hideSuggestions();
+});
+
+$("ing-rows").addEventListener("input", function (e) {
+  const i = e.target.dataset.grams;
+  if (i === undefined) return;
+  currentItems[i].grams = Math.max(0, Number(e.target.value) || 0);
+  e.target.closest(".ing-row").querySelector(".ing-cal").textContent = Math.round(itemNutrition(currentItems[i])[0]) + " cal";
+  const total = [0, 0, 0, 0];
+  currentItems.forEach(it => itemNutrition(it).forEach((v, k) => total[k] += v));
+  numberFields.forEach((f, k) => $("f-" + f).value = Math.round(total[k]));
+});
+$("ing-rows").addEventListener("click", function (e) {
+  const b = e.target.closest("[data-remove-item]");
+  if (!b) return;
+  currentItems.splice(Number(b.dataset.removeItem), 1);
+  renderItems(true);
+  if (!currentItems.length) numberFields.forEach(f => $("f-" + f).value = "");
+});
+
+$("mf-cancel").addEventListener("click", () => $("my-food").classList.add("hidden"));
+$("mf-save").addEventListener("click", function () {
+  const name = $("mf-name").value.trim();
+  const per = ["mf-cal", "mf-pro", "mf-carb", "mf-fat"].map(id => Number($(id).value) || 0);
+  if (name.length < 2) { $("mf-name").focus(); return; }
+  if (per.some(v => v < 0)) return;
+  const food = { name: name, per: per, src: "mine" };
+  state.myFoods = state.myFoods.filter(f => f.name.toLowerCase() !== name.toLowerCase());
+  state.myFoods.unshift(food);
+  saveState();
+  addLog("Added my own food: " + name, 0);
+  $("my-food").classList.add("hidden");
+  pickFood(food);
+  setIngMsg("Saved. Now enter how many grams.");
 });
 
 function deleteMeal(id) {
@@ -700,6 +982,11 @@ $("today-btn").addEventListener("click", () => { viewWeekStart = startOfWeek(new
 ["filter-day", "filter-type"].forEach(id => $(id).addEventListener("change", renderCards));
 $("filter-text").addEventListener("input", renderCards);
 
+// Escape closes the food dropdown first, not the whole dialog
+dialog.addEventListener("cancel", function (e) {
+  if (!$("ing-suggest").classList.contains("hidden")) { e.preventDefault(); hideSuggestions(); }
+});
+
 // close a dialog by clicking the dark area around it
 document.querySelectorAll("dialog").forEach(function (d) {
   d.addEventListener("click", function (e) { if (e.target === d) d.close(); });
@@ -713,6 +1000,13 @@ $("settings-btn").addEventListener("click", () => $("settings-dialog").showModal
     saveState();
     applySettings();
   });
+});
+
+$("s-apikey").value = state.settings.apiKey || "";
+$("s-apikey").addEventListener("change", function () {
+  state.settings.apiKey = this.value.trim();
+  saveState();
+  toast(this.value.trim() ? "API key saved" : "Using the demo key");
 });
 
 $("clear-log-btn").addEventListener("click", function () {
