@@ -164,16 +164,46 @@
           <label><input type="radio" name="f-type" value="Dinner"><span class="t-dinner">Dinner</span></label>
           <label><input type="radio" name="f-type" value="Snack"><span class="t-snack">Snack</span></label>
         </fieldset>
-        <label class="full">Ingredients
-          <input type="text" id="f-ingredients" placeholder="e.g. chicken, rice, broccoli">
-        </label>
+        <!-- ingredient builder: pick foods + grams, nutrition fills in by itself -->
+        <div class="full ing-box">
+          <div class="ing-title">Ingredients <span class="muted small">add foods and weights to fill in nutrition for you</span></div>
+          <ul class="ing-rows" id="ing-rows"></ul>
+          <p class="ing-old hidden" id="ing-old"></p>
+          <div class="ing-add">
+            <div class="ing-search">
+              <input type="text" id="ing-food" placeholder="Search a food, e.g. chicken breast" autocomplete="off"
+                     role="combobox" aria-expanded="false" aria-controls="ing-suggest" aria-label="Search a food">
+              <ul class="ing-suggest hidden" id="ing-suggest" role="listbox"></ul>
+            </div>
+            <input type="number" id="ing-grams" min="0" inputmode="decimal" placeholder="grams" aria-label="Weight in grams">
+            <button type="button" class="btn btn-ghost" id="ing-add-btn">Add</button>
+          </div>
+          <p class="ing-msg" id="ing-msg" aria-live="polite"></p>
+
+          <!-- form to add your own food when it isn't in any list -->
+          <div class="my-food hidden" id="my-food">
+            <div class="ing-title">New food <span class="muted small">numbers per 100 g, from the package label</span></div>
+            <div class="my-food-grid">
+              <label class="span2">Name<input type="text" id="mf-name"></label>
+              <label>Calories<input type="number" id="mf-cal" min="0" inputmode="decimal"></label>
+              <label>Protein<input type="number" id="mf-pro" min="0" inputmode="decimal"></label>
+              <label>Carbs<input type="number" id="mf-carb" min="0" inputmode="decimal"></label>
+              <label>Fat<input type="number" id="mf-fat" min="0" inputmode="decimal"></label>
+            </div>
+            <div class="dialog-foot">
+              <span class="spacer"></span>
+              <button type="button" class="btn btn-ghost btn-sm" id="mf-cancel">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" id="mf-save">Save food</button>
+            </div>
+          </div>
+        </div>
         <div class="full macro-row">
           <label>Calories<input type="number" id="f-calories" min="0" inputmode="numeric" placeholder="–"></label>
           <label>Protein (g)<input type="number" id="f-protein" min="0" inputmode="numeric" placeholder="–"></label>
           <label>Carbs (g)<input type="number" id="f-carbs" min="0" inputmode="numeric" placeholder="–"></label>
           <label>Fat (g)<input type="number" id="f-fat" min="0" inputmode="numeric" placeholder="–"></label>
         </div>
-        <p class="full hint">Fill in all four numbers for +5 bonus points. Leave any you don't know blank.</p>
+        <p class="full hint" id="macro-hint">Fill in all four numbers for +5 bonus points. Leave any you don't know blank.</p>
         <label class="full">Notes
           <input type="text" id="f-notes" placeholder="e.g. from Sunday meal prep">
         </label>
@@ -217,6 +247,14 @@
       </label>
     </div>
 
+    <h3 class="section-title">Online food search</h3>
+    <label class="key-row">USDA API key <span class="muted small">optional</span>
+      <input type="text" id="s-apikey" placeholder="DEMO_KEY" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="muted small">Without a key, online search works a few dozen times an hour. A free key from
+      <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">fdc.nal.usda.gov</a>
+      gives you 1,000 searches an hour.</p>
+
     <h3 class="section-title">Your data</h3>
     <div class="settings-actions">
       <button class="btn btn-ghost" id="export-btn">Download backup</button>
@@ -240,6 +278,7 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
   <div class="confetti" id="confetti" aria-hidden="true"></div>
 
+  <script src="foods.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
